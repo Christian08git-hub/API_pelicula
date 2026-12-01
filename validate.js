@@ -1,34 +1,64 @@
 import { z } from 'zod';
 
-//CODIGO ESQUEMA
-export const peliculaSchema = z.object({
-  titulo: z
-    .string({ error: 'El título es obligatorio y debe ser texto' })
-    .trim()
-    .min(1, 'El título no puede estar vacío')
-    .max(100),
-  genero: z
-    .string({ error: 'El género es obligatorio y debe ser texto' })
-    .trim()
-    .min(1, 'El género no puede estar vacío')
-    .max(50),
+// Validación del ID recibido por la URL
+export const idSchema = z.object({
+    id: z.coerce.number()
+        .int('El ID debe ser un número entero')
+        .positive('El ID debe ser mayor que cero')
 });
 
-export const validate = (schema) => (req, res, next) => {
-  const r = schema.safeParse(req.body);
-  if (!r.success) {
-    return res.status(400).json({
-      mensaje: 'Datos inválidos',
-      errores: r.error.issues.map((i) => ({
-        campo: i.path.join('.'),
-        mensaje: i.message,
-      })),
-    });
-  }
-  req.body = r.data; // ya limpio (con trim)
-  next();
-};
+// Reglas para registrar o actualizar una película
+export const peliculaSchema = z.object({
+    titulo: z.string()
+        .trim()
+        .min(1, 'El título es obligatorio')
+        .max(100, 'El título no puede superar los 100 caracteres'),
 
+    genero: z.string()
+        .trim()
+        .min(1, 'El género es obligatorio')
+        .max(50, 'El género no puede superar los 50 caracteres')
+});
+
+// Reglas para filtrar películas
+export const filtroPeliculasSchema = z.object({
+    titulo: z.string()
+        .trim()
+        .min(1, 'El título de búsqueda no puede estar vacío')
+        .max(100)
+        .optional(),
+
+    genero: z.string()
+        .trim()
+        .min(1, 'El género no puede estar vacío')
+        .max(50)
+        .optional()
+});
+
+// Middleware reutilizable
+export const validate = (schema, source = 'body') => {
+    return (req, res, next) => {
+        const resultado = schema.safeParse(req[source]);
+
+        if (!resultado.success) {
+            return res.status(400).json({
+                mensaje: 'Datos inválidos',
+                errores: resultado.error.issues.map(error => ({
+                    campo: error.path.join('.'),
+                    mensaje: error.message
+                }))
+            });
+        }
+
+        // Conservamos los datos validados por otros middlewares
+        req.validated = {
+            ...(req.validated || {}),
+            ...resultado.data
+        };
+
+        next();
+    };
+};
 
 
 //ESTURCTURA EJEMPLO DE LOS VALORES DENTRO DEL ESQUEMA
