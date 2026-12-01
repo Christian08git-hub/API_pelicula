@@ -1,71 +1,74 @@
 import express from 'express';
-import { pool } from './db.js';
-
-import {
-  idSchema,
-  peliculaSchema,
-  filtroPeliculasSchema,
-  validate,
-} from './validate.js';
+import pool from './db.js';
 
 const app = express();
-const PORT = process.env.PORT || 3000;
 
 app.use(express.json());
 
-// ===================================
-// GET: Obtener todas las películas
-// ===================================
+// ======================================
+// RUTA PRINCIPAL
+// ======================================
 
-app.get(
-  '/peliculas',
-  validate(filtroPeliculasSchema, 'query'),
-  async (req, res) => {
-    try {
-      const { titulo, genero } = req.validated;
+app.get('/', (req, res) => {
+  res.send('API de películas funcionando correctamente');
+});
 
-      let sql = `
-                SELECT id, titulo, genero
-                FROM peliculas
-                WHERE 1 = 1
-            `;
+// ======================================
+// COMPROBAR CONEXIÓN
+// ======================================
 
-      const valores = [];
+app.get('/conexion', async (req, res) => {
+  try {
+    await pool.query('SELECT 1');
 
-      if (titulo) {
-        sql += ' AND titulo LIKE ?';
-        valores.push(`%${titulo}%`);
-      }
+    res.json({
+      mensaje: 'Conexión exitosa con MariaDB',
+    });
+  } catch (error) {
+    console.error(error);
 
-      if (genero) {
-        sql += ' AND genero = ?';
-        valores.push(genero);
-      }
+    res.status(500).json({
+      mensaje: 'Error de conexión con la base de datos',
+    });
+  }
+});
 
-      const [filas] = await pool.execute(sql, valores);
+// ======================================
+// GET: CONSULTAR TODAS LAS PELÍCULAS
+// ======================================
 
-      res.json(filas);
-    } catch (error) {
-      console.error(error);
-      res.status(500).json({
-        mensaje: 'Error al consultar las películas',
+app.get('/peliculas', async (req, res) => {
+  try {
+    const [filas] = await pool.query('SELECT * FROM peliculas');
+
+    res.json(filas);
+  } catch (error) {
+    console.error(error);
+
+    res.status(500).json({
+      mensaje: 'Error al consultar las películas',
+    });
+  }
+});
+
+// ======================================
+// GET: BUSCAR PELÍCULA POR ID
+// ======================================
+
+app.get('/peliculas/id/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    // Comprobar que el ID sea un número entero positivo
+    if (!/^[1-9]\d*$/.test(id)) {
+      return res.status(400).json({
+        mensaje: 'El ID debe ser un número entero positivo',
       });
     }
-  },
-);
 
-// ===================================
-// GET: Obtener película por ID
-// ===================================
-
-app.get('/peliculas/:id', validate(idSchema, 'params'), async (req, res) => {
-  try {
-    const { id } = req.validated;
-
-    const [filas] = await pool.execute(
-      'SELECT id, titulo, genero FROM peliculas WHERE id = ?',
-      [id],
-    );
+    const [filas] = await pool.query('SELECT * FROM peliculas WHERE id = ?', [
+      id,
+    ]);
 
     if (filas.length === 0) {
       return res.status(404).json({
@@ -76,22 +79,30 @@ app.get('/peliculas/:id', validate(idSchema, 'params'), async (req, res) => {
     res.json(filas[0]);
   } catch (error) {
     console.error(error);
+
     res.status(500).json({
-      mensaje: 'Error al consultar la película',
+      mensaje: 'Error al consultar la película por ID',
     });
   }
 });
 
-// ===================================
-// GET: Obtener película por Nombre
-// ===================================
+// ======================================
+// GET: BUSCAR PELÍCULA POR NOMBRE
+// ======================================
 
-app.get('/peliculas/:titulo', async (req, res) => {
+app.get('/peliculas/nombre/:titulo', async (req, res) => {
   try {
     const { titulo } = req.params;
 
-    const [filas] = await pool.execute(
-      'SELECT id, titulo, genero FROM peliculas WHERE titulo LIKE ?',
+    // Comprobar que el título no esté vacío
+    if (!titulo.trim()) {
+      return res.status(400).json({
+        mensaje: 'El título no puede estar vacío',
+      });
+    }
+
+    const [filas] = await pool.query(
+      'SELECT * FROM peliculas WHERE titulo LIKE ?',
       [`%${titulo}%`],
     );
 
@@ -106,106 +117,164 @@ app.get('/peliculas/:titulo', async (req, res) => {
     console.error(error);
 
     res.status(500).json({
-      mensaje: 'Error al buscar la película',
+      mensaje: 'Error al buscar la película por nombre',
     });
   }
 });
 
-// ===================================
-// POST: Registrar una película
-// ===================================
+// ======================================
+// POST: REGISTRAR UNA PELÍCULA
+// ======================================
 
-app.post('/peliculas', validate(peliculaSchema, 'body'), async (req, res) => {
+app.post('/peliculas', async (req, res) => {
   try {
-    const { titulo, genero } = req.validated;
+    const { titulo, genero } = req.body;
 
-    const [resultado] = await pool.execute(
+    // Comprobar campos obligatorios
+    if (!titulo || !genero) {
+      return res.status(400).json({
+        mensaje: 'El título y el género son obligatorios',
+      });
+    }
+
+    // Comprobar que sean cadenas de texto
+    if (typeof titulo !== 'string' || typeof genero !== 'string') {
+      return res.status(400).json({
+        mensaje: 'El título y el género deben ser texto',
+      });
+    }
+
+    // Comprobar espacios y longitud
+    if (
+      !titulo.trim() ||
+      titulo.trim().length > 100 ||
+      !genero.trim() ||
+      genero.trim().length > 50
+    ) {
+      return res.status(400).json({
+        mensaje: 'El título o el género tienen un formato inválido',
+      });
+    }
+
+    const [resultado] = await pool.query(
       'INSERT INTO peliculas (titulo, genero) VALUES (?, ?)',
-      [titulo, genero],
+      [titulo.trim(), genero.trim()],
     );
 
     res.status(201).json({
       mensaje: 'Película registrada correctamente',
       pelicula: {
         id: resultado.insertId,
-        titulo,
-        genero,
+        titulo: titulo.trim(),
+        genero: genero.trim(),
       },
     });
   } catch (error) {
     console.error(error);
+
     res.status(500).json({
       mensaje: 'Error al registrar la película',
     });
   }
 });
 
-// ===================================
-// PUT: Actualizar una película
-// ===================================
+// ======================================
+// PUT: ACTUALIZAR UNA PELÍCULA
+// ======================================
 
-app.put(
-  '/peliculas/:id',
+app.put('/peliculas/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { titulo, genero } = req.body;
 
-  // Primero valida el ID de la URL
-  validate(idSchema, 'params'),
-
-  // Después valida el contenido del body
-  validate(peliculaSchema, 'body'),
-
-  async (req, res) => {
-    try {
-      const { id, titulo, genero } = req.validated;
-
-      // Comprobar si la película existe
-      const [peliculas] = await pool.execute(
-        'SELECT id FROM peliculas WHERE id = ?',
-        [id],
-      );
-
-      if (peliculas.length === 0) {
-        return res.status(404).json({
-          mensaje: 'No existe una película con ese ID',
-        });
-      }
-
-      // Actualizar los datos
-      await pool.execute(
-        `UPDATE peliculas
-                 SET titulo = ?, genero = ?
-                 WHERE id = ?`,
-        [titulo, genero, id],
-      );
-
-      res.json({
-        mensaje: 'Película actualizada correctamente',
-        pelicula: {
-          id,
-          titulo,
-          genero,
-        },
-      });
-    } catch (error) {
-      console.error(error);
-      res.status(500).json({
-        mensaje: 'Error al actualizar la película',
+    // Comprobar ID
+    if (!/^[1-9]\d*$/.test(id)) {
+      return res.status(400).json({
+        mensaje: 'El ID debe ser un número entero positivo',
       });
     }
-  },
-);
 
-// ===================================
-// DELETE: Eliminar una película
-// ===================================
+    // Comprobar campos obligatorios
+    if (!titulo || !genero) {
+      return res.status(400).json({
+        mensaje: 'El título y el género son obligatorios',
+      });
+    }
 
-app.delete('/peliculas/:id', validate(idSchema, 'params'), async (req, res) => {
-  try {
-    const { id } = req.validated;
+    // Comprobar tipos de datos
+    if (typeof titulo !== 'string' || typeof genero !== 'string') {
+      return res.status(400).json({
+        mensaje: 'El título y el género deben ser texto',
+      });
+    }
 
-    const [resultado] = await pool.execute(
-      'DELETE FROM peliculas WHERE id = ?',
+    // Comprobar contenido y longitud
+    if (
+      !titulo.trim() ||
+      titulo.trim().length > 100 ||
+      !genero.trim() ||
+      genero.trim().length > 50
+    ) {
+      return res.status(400).json({
+        mensaje: 'El título o el género tienen un formato inválido',
+      });
+    }
+
+    // Comprobar si existe la película
+    const [peliculas] = await pool.query(
+      'SELECT id FROM peliculas WHERE id = ?',
       [id],
     );
+
+    if (peliculas.length === 0) {
+      return res.status(404).json({
+        mensaje: 'Película no encontrada',
+      });
+    }
+
+    // Actualizar película
+    await pool.query(
+      `UPDATE peliculas
+             SET titulo = ?, genero = ?
+             WHERE id = ?`,
+      [titulo.trim(), genero.trim(), id],
+    );
+
+    res.json({
+      mensaje: 'Película actualizada correctamente',
+      pelicula: {
+        id,
+        titulo: titulo.trim(),
+        genero: genero.trim(),
+      },
+    });
+  } catch (error) {
+    console.error(error);
+
+    res.status(500).json({
+      mensaje: 'Error al actualizar la película',
+    });
+  }
+});
+
+// ======================================
+// DELETE: ELIMINAR UNA PELÍCULA
+// ======================================
+
+app.delete('/peliculas/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    // Comprobar ID
+    if (!/^[1-9]\d*$/.test(id)) {
+      return res.status(400).json({
+        mensaje: 'El ID debe ser un número entero positivo',
+      });
+    }
+
+    const [resultado] = await pool.query('DELETE FROM peliculas WHERE id = ?', [
+      id,
+    ]);
 
     if (resultado.affectedRows === 0) {
       return res.status(404).json({
@@ -218,30 +287,17 @@ app.delete('/peliculas/:id', validate(idSchema, 'params'), async (req, res) => {
     });
   } catch (error) {
     console.error(error);
+
     res.status(500).json({
       mensaje: 'Error al eliminar la película',
     });
   }
 });
 
-// ===================================
-// Manejo de errores
-// ===================================
+// ======================================
+// INICIAR SERVIDOR
+// ======================================
 
-app.use((error, req, res, next) => {
-  if (error.type === 'entity.parse.failed') {
-    return res.status(400).json({
-      mensaje: 'El JSON enviado no es válido',
-    });
-  }
-
-  console.error(error);
-
-  res.status(500).json({
-    mensaje: 'Error interno del servidor',
-  });
-});
-
-app.listen(PORT, () => {
-  console.log(`Servidor funcionando en http://localhost:${PORT}`);
+app.listen(3000, () => {
+  console.log('Servidor corriendo en el puerto 3000');
 });
