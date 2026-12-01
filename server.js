@@ -2,10 +2,10 @@ import express from 'express';
 import { pool } from './db.js';
 
 import {
-    idSchema,
-    peliculaSchema,
-    filtroPeliculasSchema,
-    validate
+  idSchema,
+  peliculaSchema,
+  filtroPeliculasSchema,
+  validate,
 } from './validate.js';
 
 const app = express();
@@ -13,229 +13,235 @@ const PORT = process.env.PORT || 3000;
 
 app.use(express.json());
 
-
 // ===================================
 // GET: Obtener todas las películas
 // ===================================
 
 app.get(
-    '/peliculas',
-    validate(filtroPeliculasSchema, 'query'),
-    async (req, res) => {
-        try {
-            const { titulo, genero } = req.validated;
+  '/peliculas',
+  validate(filtroPeliculasSchema, 'query'),
+  async (req, res) => {
+    try {
+      const { titulo, genero } = req.validated;
 
-            let sql = `
+      let sql = `
                 SELECT id, titulo, genero
                 FROM peliculas
                 WHERE 1 = 1
             `;
 
-            const valores = [];
+      const valores = [];
 
-            if (titulo) {
-                sql += ' AND titulo LIKE ?';
-                valores.push(`%${titulo}%`);
-            }
+      if (titulo) {
+        sql += ' AND titulo LIKE ?';
+        valores.push(`%${titulo}%`);
+      }
 
-            if (genero) {
-                sql += ' AND genero = ?';
-                valores.push(genero);
-            }
+      if (genero) {
+        sql += ' AND genero = ?';
+        valores.push(genero);
+      }
 
-            const [filas] = await pool.execute(sql, valores);
+      const [filas] = await pool.execute(sql, valores);
 
-            res.json(filas);
-
-        } catch (error) {
-            console.error(error);
-            res.status(500).json({
-                mensaje: 'Error al consultar las películas'
-            });
-        }
+      res.json(filas);
+    } catch (error) {
+      console.error(error);
+      res.status(500).json({
+        mensaje: 'Error al consultar las películas',
+      });
     }
+  },
 );
-
 
 // ===================================
 // GET: Obtener película por ID
 // ===================================
 
-app.get(
-    '/peliculas/:id',
-    validate(idSchema, 'params'),
-    async (req, res) => {
-        try {
-            const { id } = req.validated;
+app.get('/peliculas/:id', validate(idSchema, 'params'), async (req, res) => {
+  try {
+    const { id } = req.validated;
 
-            const [filas] = await pool.execute(
-                'SELECT id, titulo, genero FROM peliculas WHERE id = ?',
-                [id]
-            );
+    const [filas] = await pool.execute(
+      'SELECT id, titulo, genero FROM peliculas WHERE id = ?',
+      [id],
+    );
 
-            if (filas.length === 0) {
-                return res.status(404).json({
-                    mensaje: 'Película no encontrada'
-                });
-            }
-
-            res.json(filas[0]);
-
-        } catch (error) {
-            console.error(error);
-            res.status(500).json({
-                mensaje: 'Error al consultar la película'
-            });
-        }
+    if (filas.length === 0) {
+      return res.status(404).json({
+        mensaje: 'Película no encontrada',
+      });
     }
-);
 
+    res.json(filas[0]);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({
+      mensaje: 'Error al consultar la película',
+    });
+  }
+});
+
+// ===================================
+// GET: Obtener película por Nombre
+// ===================================
+
+app.get('/peliculas/:titulo', async (req, res) => {
+  try {
+    const { titulo } = req.params;
+
+    const [filas] = await pool.execute(
+      'SELECT id, titulo, genero FROM peliculas WHERE titulo LIKE ?',
+      [`%${titulo}%`],
+    );
+
+    if (filas.length === 0) {
+      return res.status(404).json({
+        mensaje: 'No se encontraron películas con ese título',
+      });
+    }
+
+    res.json(filas);
+  } catch (error) {
+    console.error(error);
+
+    res.status(500).json({
+      mensaje: 'Error al buscar la película',
+    });
+  }
+});
 
 // ===================================
 // POST: Registrar una película
 // ===================================
 
-app.post(
-    '/peliculas',
-    validate(peliculaSchema, 'body'),
-    async (req, res) => {
-        try {
-            const { titulo, genero } = req.validated;
+app.post('/peliculas', validate(peliculaSchema, 'body'), async (req, res) => {
+  try {
+    const { titulo, genero } = req.validated;
 
-            const [resultado] = await pool.execute(
-                'INSERT INTO peliculas (titulo, genero) VALUES (?, ?)',
-                [titulo, genero]
-            );
+    const [resultado] = await pool.execute(
+      'INSERT INTO peliculas (titulo, genero) VALUES (?, ?)',
+      [titulo, genero],
+    );
 
-            res.status(201).json({
-                mensaje: 'Película registrada correctamente',
-                pelicula: {
-                    id: resultado.insertId,
-                    titulo,
-                    genero
-                }
-            });
-
-        } catch (error) {
-            console.error(error);
-            res.status(500).json({
-                mensaje: 'Error al registrar la película'
-            });
-        }
-    }
-);
-
+    res.status(201).json({
+      mensaje: 'Película registrada correctamente',
+      pelicula: {
+        id: resultado.insertId,
+        titulo,
+        genero,
+      },
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({
+      mensaje: 'Error al registrar la película',
+    });
+  }
+});
 
 // ===================================
 // PUT: Actualizar una película
 // ===================================
 
 app.put(
-    '/peliculas/:id',
+  '/peliculas/:id',
 
-    // Primero valida el ID de la URL
-    validate(idSchema, 'params'),
+  // Primero valida el ID de la URL
+  validate(idSchema, 'params'),
 
-    // Después valida el contenido del body
-    validate(peliculaSchema, 'body'),
+  // Después valida el contenido del body
+  validate(peliculaSchema, 'body'),
 
-    async (req, res) => {
-        try {
-            const { id, titulo, genero } = req.validated;
+  async (req, res) => {
+    try {
+      const { id, titulo, genero } = req.validated;
 
-            // Comprobar si la película existe
-            const [peliculas] = await pool.execute(
-                'SELECT id FROM peliculas WHERE id = ?',
-                [id]
-            );
+      // Comprobar si la película existe
+      const [peliculas] = await pool.execute(
+        'SELECT id FROM peliculas WHERE id = ?',
+        [id],
+      );
 
-            if (peliculas.length === 0) {
-                return res.status(404).json({
-                    mensaje: 'No existe una película con ese ID'
-                });
-            }
+      if (peliculas.length === 0) {
+        return res.status(404).json({
+          mensaje: 'No existe una película con ese ID',
+        });
+      }
 
-            // Actualizar los datos
-            await pool.execute(
-                `UPDATE peliculas
+      // Actualizar los datos
+      await pool.execute(
+        `UPDATE peliculas
                  SET titulo = ?, genero = ?
                  WHERE id = ?`,
-                [titulo, genero, id]
-            );
+        [titulo, genero, id],
+      );
 
-            res.json({
-                mensaje: 'Película actualizada correctamente',
-                pelicula: {
-                    id,
-                    titulo,
-                    genero
-                }
-            });
-
-        } catch (error) {
-            console.error(error);
-            res.status(500).json({
-                mensaje: 'Error al actualizar la película'
-            });
-        }
+      res.json({
+        mensaje: 'Película actualizada correctamente',
+        pelicula: {
+          id,
+          titulo,
+          genero,
+        },
+      });
+    } catch (error) {
+      console.error(error);
+      res.status(500).json({
+        mensaje: 'Error al actualizar la película',
+      });
     }
+  },
 );
-
 
 // ===================================
 // DELETE: Eliminar una película
 // ===================================
 
-app.delete(
-    '/peliculas/:id',
-    validate(idSchema, 'params'),
-    async (req, res) => {
-        try {
-            const { id } = req.validated;
+app.delete('/peliculas/:id', validate(idSchema, 'params'), async (req, res) => {
+  try {
+    const { id } = req.validated;
 
-            const [resultado] = await pool.execute(
-                'DELETE FROM peliculas WHERE id = ?',
-                [id]
-            );
+    const [resultado] = await pool.execute(
+      'DELETE FROM peliculas WHERE id = ?',
+      [id],
+    );
 
-            if (resultado.affectedRows === 0) {
-                return res.status(404).json({
-                    mensaje: 'Película no encontrada'
-                });
-            }
-
-            res.json({
-                mensaje: 'Película eliminada correctamente'
-            });
-
-        } catch (error) {
-            console.error(error);
-            res.status(500).json({
-                mensaje: 'Error al eliminar la película'
-            });
-        }
+    if (resultado.affectedRows === 0) {
+      return res.status(404).json({
+        mensaje: 'Película no encontrada',
+      });
     }
-);
 
+    res.json({
+      mensaje: 'Película eliminada correctamente',
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({
+      mensaje: 'Error al eliminar la película',
+    });
+  }
+});
 
 // ===================================
 // Manejo de errores
 // ===================================
 
 app.use((error, req, res, next) => {
-    if (error.type === 'entity.parse.failed') {
-        return res.status(400).json({
-            mensaje: 'El JSON enviado no es válido'
-        });
-    }
-
-    console.error(error);
-
-    res.status(500).json({
-        mensaje: 'Error interno del servidor'
+  if (error.type === 'entity.parse.failed') {
+    return res.status(400).json({
+      mensaje: 'El JSON enviado no es válido',
     });
+  }
+
+  console.error(error);
+
+  res.status(500).json({
+    mensaje: 'Error interno del servidor',
+  });
 });
 
 app.listen(PORT, () => {
-    console.log(`Servidor funcionando en http://localhost:${PORT}`);
+  console.log(`Servidor funcionando en http://localhost:${PORT}`);
 });
