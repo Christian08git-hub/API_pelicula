@@ -77,3 +77,5 @@
 
 
 # DELETE  http://localhost:3000/peliculas/1
+
+GET  http://localhost:3000/peliculas
